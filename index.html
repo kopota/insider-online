@@ -474,34 +474,50 @@
   </div>
 
   <div class="rule-item">
+    <span class="badge" style="background:#ef4444; color:#fff;">ゲーム全体の流れ</span>
+    <p class="muted" style="margin:6px 0; color:var(--text); line-height:1.6;">
+      <strong>① 前半（協力：お題当て）</strong><br>
+      マスターに「はい／いいえ／わからない」で答えられる質問をして、制限時間内にお題を当てます。<br>
+      ※時間内に当たらなければ<strong>全員負け</strong>です。<br><br>
+      <strong>② 後半（人狼：犯人探し）</strong><br>
+      お題が当たったら話し合い、<strong>「答えを知っていて誘導していた黒幕（インサイダー）」</strong>を投票で当てます。
+    </p>
+  </div>
+
+  <div class="rule-item">
     <span class="badge">通常ルール</span>
-    <p class="muted" style="margin:6px 0; color:var(--text);">
-      <strong>構成：</strong>マスター1・インサイダー1・庶民（残り）。<br>
-      制限時間内にお題を当てた後、正体を隠して誘導していた「インサイダー」を多数決で当てます。時間切れは全員負け。
+    <p class="muted" style="margin:6px 0; color:var(--text); line-height:1.6;">
+      <strong>構成：</strong>マスター1・インサイダー1・庶民（残り）<br>
+      <strong>勝敗：</strong><br>
+      ・インサイダーが最多票 → 庶民＆マスターの勝ち<br>
+      ・他の人が最多票 → インサイダーの勝ち<br>
+      ・時間切れ → 全員負け
     </p>
   </div>
 
   <div class="rule-item">
     <span class="badge">インサイダーゲーム ブラック</span>
-    <p class="muted" style="margin:6px 0; color:var(--text);">
-      <strong>追加役職：</strong>フォロワー（インサイダーの味方だがお題は知らない）。<br>
-      マスター画面のオプションで質問制限などのハウスルールも自由に設定できます。
+    <p class="muted" style="margin:6px 0; color:var(--text); line-height:1.6;">
+      <strong>追加：</strong>フォロワー（インサイダーの味方・お題は知らない）<br>
+      フォロワーはインサイダーが吊られないよう誘導や弁護をします。<br>
+      <strong>勝敗：</strong>インサイダーが最多票なら庶民陣営の勝ち。それ以外ならインサイダー＆フォロワーの勝ち。
     </p>
   </div>
 
   <div class="rule-item">
     <span class="badge">インサイダーゲーム マジック</span>
-    <p class="muted" style="margin:6px 0; color:var(--text);">
-      <strong>役職：</strong>マスター表記を使用します。<br>
-      マスター画面のオプションで、使用する魔法や制限を自由にON/OFFできます。
+    <p class="muted" style="margin:6px 0; color:var(--text); line-height:1.6;">
+      <strong>特徴：</strong>マスター画面で設定した「魔法（特殊ルール）」を有効にして遊ぶモードです。<br>
+      質問スキップや追加ヒント、投票の特殊効果など、オプションで自由にカスタムできます。基本の進行と勝敗は通常ルールと同じです。
     </p>
   </div>
 
   <div class="rule-item" style="border-bottom:none;">
-    <span class="badge">ローカルルール：5枚方式</span>
-    <p class="muted" style="margin:6px 0; color:var(--text);">
-      <strong>3人用：</strong>マスター1・インサイダー2・庶民2（計5枚）。<br>
-      マスター以外の2人に1枚ずつ配るため、「平和村（庶民2）」「通常（インサイダー1・庶民1）」「ダブル（インサイダー2）」が発生します。
+    <span class="badge">ローカルルール：5枚方式（3人用）</span>
+    <p class="muted" style="margin:6px 0; color:var(--text); line-height:1.6;">
+      <strong>構成：</strong>マスター1・インサイダー2・庶民2（計5枚）<br>
+      子2人にランダムで1枚ずつ配るため、<strong>「平和村（庶民2）」「通常（各1）」「ダブル（インサイダー2）」</strong>のどれかになります。<br>
+      お題正解後、4択（平和村 / Aだけ / Bだけ / ダブル）で正体を予想します。
     </p>
   </div>
 </aside>
