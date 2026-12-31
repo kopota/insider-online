@@ -326,6 +326,9 @@
     <button class="btn btn-warn hidden" id="btnMasterRejoin">
       🔑 マスターとして直前の部屋に入り直す
     </button>
+    <button class="btn btn-warn" id="btnNpcTrial">
+      🤖 NPCで試す（1人テスト）
+    </button>
     <button class="btn btn-secondary" id="goPlayerJoin">
       子プレイヤーとして部屋に参加する
     </button>
@@ -394,6 +397,16 @@
       <div class="player-list" id="masterPlayerList">
         <span class="muted">まだ参加者がいません</span>
       </div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn btn-warn" id="btnAddNpc" style="margin-bottom:0;">🤖 NPCを追加</button>
+        <button class="btn btn-secondary" id="btnRemoveNpc" style="margin-bottom:0;">NPCを1人減らす</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0;">NPCは役職配布後に自動で準備完了・質問・投票します（マスター画面を開いている間だけ動きます）。</p>
+    </div>
+
+    <div class="card">
+      <h3>NPCの質問・投票ログ</h3>
+      <div id="npcLogBox" class="muted" style="white-space:pre-line;">まだNPCの動きはありません</div>
     </div>
 
     <div class="card">
@@ -442,6 +455,11 @@
     <div class="card">
       <h3>タイマー</h3>
       <div class="timer-display" id="playerTimerDisplay">05:00</div>
+    </div>
+
+    <div class="card">
+      <h3>質問・投票ログ</h3>
+      <div id="playerNpcLogBox" class="muted" style="white-space:pre-line;">まだログはありません</div>
     </div>
 
     <div class="card">
@@ -622,6 +640,8 @@
   let roomData = null;
   let unsubscribeRoom = null;
   let timerTick = null;
+  let pendingNpcCount = 0;
+  let npcScheduledKey = '';
 
   function getTopicsByDifficulty(diff) {
     const src = window.INSIDER_TOPICS;
@@ -745,6 +765,8 @@
         topic: '',
         players: {},
         assignments: {},
+        npcLog: [],
+        npcVotes: {},
         timerSeconds: RULE_CONFIG.classic.defaultTime,
         timerRunning: false,
         timerEndAt: null,
@@ -752,6 +774,83 @@
       });
     }
     subscribeRoom(localState.roomId);
+  }
+
+  const NPC_QUESTIONS = [
+    'それは食べ物ですか？', 'それは家の中にあるものですか？', 'それは持ち運べる大きさですか？',
+    'それは毎日使うものですか？', 'それは生き物ですか？', 'それは乗り物に関係ありますか？',
+    'それは学校や職場で見かけますか？', 'それは電気で動きますか？', 'それは季節に関係ありますか？',
+    'それは日本でよく見かけるものですか？'
+  ];
+
+  function npcPlayers() {
+    return Object.entries(roomData?.players || {}).filter(([, p]) => p && p.isNpc);
+  }
+
+  async function addNpcs(count) {
+    if (!db || !localState.roomId || !roomData) return;
+    const players = { ...(roomData.players || {}) };
+    const used = new Set(Object.values(players).map(p => p.name));
+    for (let i = 0; i < count; i++) {
+      let n = 1;
+      while (used.has('NPC' + n)) n++;
+      const name = 'NPC' + n;
+      used.add(name);
+      players['npc_' + Math.random().toString(36).substring(2, 10)] = { name, isNpc: true, ready: true, joinedAt: Date.now() };
+    }
+    await updateDoc(doc(db, 'insider_rooms', localState.roomId), { players, updatedAt: Date.now() });
+  }
+
+  async function removeNpc() {
+    if (!db || !roomData) return;
+    const npcs = npcPlayers();
+    if (!npcs.length) return alert('NPCがいません');
+    const [id] = npcs[npcs.length - 1];
+    const players = { ...(roomData.players || {}) }; delete players[id];
+    const assignments = { ...(roomData.assignments || {}) }; delete assignments[id];
+    const npcVotes = { ...(roomData.npcVotes || {}) }; delete npcVotes[id];
+    await updateDoc(doc(db, 'insider_rooms', localState.roomId), { players, assignments, npcVotes, updatedAt: Date.now() });
+  }
+
+  function npcLogText() {
+    const lines = [...(roomData?.npcLog || [])];
+    const votes = roomData?.npcVotes || {};
+    Object.entries(votes).forEach(([id, targetId]) => {
+      const from = roomData.players?.[id]?.name || 'NPC';
+      const to = roomData.players?.[targetId]?.name || '？';
+      lines.push(`🗳 ${from} の投票 → ${to}`);
+    });
+    return lines.length ? lines.join('\n') : '';
+  }
+
+  // 役職配布後、NPCが準備完了→質問→投票まで自動で進める（マスター端末のみ）
+  function maybeScheduleNpcActions() {
+    if (localState.view !== 'master-room' || !db || !roomData) return;
+    const npcs = npcPlayers();
+    const assignments = roomData.assignments || {};
+    if (!npcs.length || !npcs.every(([id]) => assignments[id])) return;
+    const key = localState.roomId + '|' + npcs.map(([id]) => id + ':' + assignments[id]).join(',') + '|' + (roomData.topic || '');
+    if (npcScheduledKey === key) return;
+    if (Object.keys(roomData.npcVotes || {}).length >= npcs.length && (roomData.npcLog || []).length) { npcScheduledKey = key; return; }
+    npcScheduledKey = key;
+    const allIds = Object.keys(roomData.players || {});
+    npcs.forEach(([id, p], i) => {
+      setTimeout(async () => {
+        if (!roomData?.players?.[id]) return;
+        const q = NPC_QUESTIONS[Math.floor(Math.random() * NPC_QUESTIONS.length)];
+        const log = [...(roomData.npcLog || []), `✅ ${p.name} 準備完了`, `❓ ${p.name}「${q}」`].slice(-30);
+        await updateDoc(doc(db, 'insider_rooms', localState.roomId), { npcLog: log, updatedAt: Date.now() });
+      }, 1200 + i * 1600);
+      setTimeout(async () => {
+        if (!roomData?.players?.[id]) return;
+        const targets = allIds.filter(x => x !== id);
+        if (!targets.length) return;
+        const target = targets[Math.floor(Math.random() * targets.length)];
+        await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
+          [`npcVotes.${id}`]: target, updatedAt: Date.now()
+        });
+      }, 1200 + npcs.length * 1600 + 1500 + i * 900);
+    });
   }
 
   function renderQrCode() {
@@ -849,7 +948,9 @@
     const listEl = document.getElementById('masterPlayerList');
     listEl.innerHTML = players.length === 0
       ? '<span class="muted">まだ参加者がいません</span>'
-      : players.map(([id, p]) => `<span class="player-chip">${p.name || '名無し'}</span>`).join('');
+      : players.map(([id, p]) => `<span class="player-chip">${p.isNpc ? '🤖 ' : ''}${p.name || '名無し'}${p.isNpc ? '（準備完了）' : ''}</span>`).join('');
+    document.getElementById('npcLogBox').textContent = npcLogText() || 'まだNPCの動きはありません';
+    maybeScheduleNpcActions();
 
     document.getElementById('btnTimerToggle').textContent = roomData.timerRunning ? 'ストップ' : 'スタート';
   }
@@ -867,6 +968,7 @@
         ? `有効なオプション：\n${activeLabels.join('\n')}`
         : '';
       document.getElementById('playerOptionsBox').style.whiteSpace = 'pre-line';
+      document.getElementById('playerNpcLogBox').textContent = npcLogText() || 'まだログはありません';
     }
   }
 
@@ -876,6 +978,14 @@
     document.getElementById('difficultySelect').value = localState.difficulty || 'normal';
     renderQrCode();
     await ensureMasterRoom();
+    if (pendingNpcCount > 0) {
+      const c = pendingNpcCount; pendingNpcCount = 0;
+      // roomDataが届くのを少し待ってから追加
+      const wait = setInterval(async () => {
+        if (roomData) { clearInterval(wait); await addNpcs(c); }
+      }, 300);
+      setTimeout(() => clearInterval(wait), 10000);
+    }
     startTimerLoop();
   }
 
@@ -934,6 +1044,21 @@
     showView(localState.roomId && localState.masterAuthed ? 'master-room' : 'master-auth');
   });
 
+  document.getElementById('btnNpcTrial').addEventListener('click', () => {
+    pendingNpcCount = 3;
+    if (localState.masterAuthed) {
+      if (localState.roomId && !confirm(`直前の部屋(${localState.roomId})を破棄して、NPC入りの新しい部屋を作りますか？`)) { pendingNpcCount = 0; return; }
+      localState.roomId = genRoomId();
+      saveLocal();
+      showView('master-room');
+    } else {
+      showView('master-auth');
+    }
+  });
+
+  document.getElementById('btnAddNpc').addEventListener('click', () => addNpcs(1));
+  document.getElementById('btnRemoveNpc').addEventListener('click', removeNpc);
+
   document.getElementById('goPlayerJoin').addEventListener('click', () => showView('player'));
   document.getElementById('btnBackHomeFromAuth').addEventListener('click', () => showView('home'));
 
@@ -942,7 +1067,7 @@
     if (pass === MASTER_PASS) {
       document.getElementById('authError').classList.add('hidden');
       localState.masterAuthed = true;
-      if (!localState.roomId) localState.roomId = genRoomId();
+      if (pendingNpcCount > 0 || !localState.roomId) localState.roomId = genRoomId();
       saveLocal();
       showView('master-room');
     } else {
@@ -1013,8 +1138,11 @@
     }
     const assignments = {};
     players.forEach((pid, idx) => { assignments[pid] = pool[idx] || 'citizen'; });
+    npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       assignments,
+      npcLog: [],
+      npcVotes: {},
       updatedAt: Date.now()
     });
     alert(`役職を ${players.length} 人に配信しました！`);
@@ -1022,8 +1150,11 @@
 
   document.getElementById('btnResetRound').addEventListener('click', async () => {
     if (!db || !localState.roomId) return;
+    npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       assignments: {},
+      npcLog: [],
+      npcVotes: {},
       timerRunning: false,
       timerEndAt: null,
       timerSeconds: RULE_CONFIG[roomData?.rule || 'classic'].defaultTime,
