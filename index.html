@@ -254,7 +254,8 @@
       margin-bottom: 14px;
       background: #111;
     }
-    .role-topic-box {
+    .role-topic-box, .role-info-box {
+      white-space: pre-line;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -488,6 +489,7 @@
   <div class="role-modal">
     <img id="roleModalImg" src="" alt="役割カード" />
     <div class="role-topic-box hidden" id="roleModalTopic"></div>
+    <div class="role-info-box hidden" id="roleModalInfo"></div>
     <button class="btn btn-secondary" id="btnCloseRoleModal">閉じる</button>
   </div>
 </div>
@@ -762,10 +764,11 @@
     if (view === 'player') initPlayerView();
   }
 
-  function openRoleModal(roleKey, showTopic) {
+  function openRoleModal(roleKey, showTopic, infoLines = []) {
     const backdrop = document.getElementById('roleModalBackdrop');
     const img = document.getElementById('roleModalImg');
     const topicEl = document.getElementById('roleModalTopic');
+    const infoEl = document.getElementById('roleModalInfo');
     img.src = ROLE_IMAGES[roleKey] || ROLE_IMAGES.citizen;
     img.alt = ROLE_LABELS[roleKey] || roleKey;
     if (showTopic) {
@@ -775,6 +778,14 @@
       topicEl.textContent = '';
       topicEl.classList.add('hidden');
     }
+    const lines = (infoLines || []).filter(Boolean);
+    if (lines.length) {
+      infoEl.textContent = lines.join('\n');
+      infoEl.classList.remove('hidden');
+    } else {
+      infoEl.textContent = '';
+      infoEl.classList.add('hidden');
+    }
     backdrop.classList.add('open');
   }
 
@@ -782,7 +793,38 @@
     const topicEl = document.getElementById('roleModalTopic');
     topicEl.textContent = '';
     topicEl.classList.add('hidden');
+    const infoEl = document.getElementById('roleModalInfo');
+    infoEl.textContent = '';
+    infoEl.classList.add('hidden');
     document.getElementById('roleModalBackdrop').classList.remove('open');
+  }
+
+  // 役割カードで追加表示する「誰が誰か」情報。
+  // ブラック: フォロワー⇔インサイダーが互いを知る。
+  // マジック: 庶民だけがインサイダーを知る（マスターには出さない）。
+  function roleRevealInfoLines(myId, roleKey) {
+    if (!roomData) return [];
+    const assignments = roomData.assignments || {};
+    const players = roomData.players || {};
+    const namesOf = (role) => Object.entries(assignments)
+      .filter(([id, r]) => r === role && id !== myId)
+      .map(([id]) => players[id]?.name || '名無し');
+    const lines = [];
+    if (roomData.rule === 'black') {
+      const followers = namesOf('follower');
+      const insiders = namesOf('insider');
+      if (roleKey === 'follower' && insiders.length) {
+        lines.push(`インサイダーは ${insiders.join('、')} です`);
+      }
+      if (roleKey === 'insider' && followers.length) {
+        lines.push(`フォロワーは ${followers.join('、')} です`);
+      }
+    }
+    if (roomData.rule === 'magic' && roleKey === 'citizen') {
+      const insiders = namesOf('insider');
+      if (insiders.length) lines.push(`インサイダーは ${insiders.join('、')} です`);
+    }
+    return lines;
   }
   document.getElementById('btnCloseRoleModal').addEventListener('click', closeRoleModal);
   document.getElementById('roleModalBackdrop').addEventListener('click', (e) => {
@@ -795,6 +837,11 @@
     unsubscribeRoom = onSnapshot(doc(db, 'insider_rooms', roomId), (snap) => {
       if (!snap.exists()) return;
       roomData = snap.data();
+      // 配布リセット等で自分の役職が消えたら、開いているカードも閉じて古い情報を残さない
+      if (!roomData.assignments?.[localState.playerId]
+          && document.getElementById('roleModalBackdrop').classList.contains('open')) {
+        closeRoleModal();
+      }
       if (localState.view === 'master-room') renderMasterUI();
       if (localState.view === 'player') renderPlayerUI();
     });
@@ -1259,10 +1306,17 @@
     renderTopicDisplay();
   });
 
+  // 現在のお題と被らないよう再抽選する（候補が1つだけのときはそのまま）
+  function pickRandomTopic() {
+    const pool = getTopicsByDifficulty(localState.difficulty || 'normal');
+    const candidates = pool.length > 1 ? pool.filter(t => t !== roomData?.topic) : pool;
+    const list = candidates.length ? candidates : pool;
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
   document.getElementById('btnRandomTopic').addEventListener('click', async () => {
     hideTopicInput();
-    const pool = getTopicsByDifficulty(localState.difficulty || 'normal');
-    const topic = pool[Math.floor(Math.random() * pool.length)];
+    const topic = pickRandomTopic();
     if (roomData) roomData.topic = topic;
     hideTopicInput();
     if (!db || !localState.roomId) return;
@@ -1287,9 +1341,15 @@
     }
     const assignments = {};
     players.forEach((pid, idx) => { assignments[pid] = pool[idx] || 'citizen'; });
+    // 配信のたびにお題もシャッフルして渡す（表示は非表示のまま）
+    const topic = pickRandomTopic();
+    if (roomData) roomData.topic = topic;
+    hideTopicInput();
+    closeRoleModal();
     npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       assignments,
+      topic,
       npcLog: [],
       npcVotes: {},
       updatedAt: Date.now()
@@ -1299,6 +1359,7 @@
 
   document.getElementById('btnResetRound').addEventListener('click', async () => {
     hideTopicInput();
+    closeRoleModal();
     if (!db || !localState.roomId) return;
     npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
@@ -1375,7 +1436,7 @@
     const roleKey = roomData?.assignments?.[localState.playerId];
     if (!roleKey) return alert('まだ役職が配布されていません');
     const knowsTopic = roleKey === 'master' || roleKey === 'insider';
-    openRoleModal(roleKey, knowsTopic);
+    openRoleModal(roleKey, knowsTopic, roleRevealInfoLines(localState.playerId, roleKey));
   }
   document.getElementById('btnOpenPlayerCard').addEventListener('click', openMyRoleCard);
   document.getElementById('btnOpenMasterCard').addEventListener('click', openMyRoleCard);
