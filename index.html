@@ -395,11 +395,14 @@
       <button class="btn btn-secondary" id="btnResetRound">
         配布をリセット（次のゲームへ）
       </button>
+      <button class="btn btn-accent" id="btnOpenMasterCard" style="margin-bottom:0;">
+        自分の役割カードを表示する
+      </button>
     </div>
 
     <div class="card">
       <div class="row">
-        <h3 style="margin:0;">参加中の子プレイヤー (<span id="playerCount">0</span>人)</h3>
+        <h3 style="margin:0;">参加中のプレイヤー (<span id="playerCount">0</span>人)</h3>
       </div>
       <div class="player-list" id="masterPlayerList">
         <span class="muted">まだ参加者がいません</span>
@@ -426,7 +429,7 @@
     </div>
 
     <div class="card">
-      <h3>子プレイヤー招待（QRコード / URL）</h3>
+      <h3>プレイヤー招待（QRコード / URL）</h3>
       <div id="qrcode"></div>
       <div class="url-box" id="shareUrlBox"></div>
       <button class="btn btn-secondary" id="btnCopyUrl">招待URLをコピー</button>
@@ -540,7 +543,7 @@
     <span class="badge">ローカルルール：5枚方式（3人用）</span>
     <p class="muted" style="margin:6px 0; color:var(--text); line-height:1.6;">
       <strong>構成：</strong>マスター1・インサイダー2・庶民2（計5枚）<br>
-      子2人にランダムで1枚ずつ配るため、<strong>「平和村（庶民2）」「通常（各1）」「ダブル（インサイダー2）」</strong>のどれかになります。<br>
+      参加者3人にランダムで1枚ずつ配るため、配られない役職もあります。<br>
       お題正解後、4択（平和村 / Aだけ / Bだけ / ダブル）で正体を予想します。
     </p>
   </div>
@@ -782,8 +785,29 @@
     }, 250);
   }
 
+  function masterPlayerName() {
+    const nick = document.getElementById('homeNickname')?.value.trim();
+    const name = nick || localState.playerName || 'そえた';
+    if (localState.playerName !== name) { localState.playerName = name; saveLocal(); }
+    return name;
+  }
+
+  function escapeHtml(text) {
+    return String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function playerChip(id, p) {
+    const marks = [];
+    if (p.isMasterHost) marks.push('マスター');
+    if (p.isNpc) marks.push('準備完了');
+    if (id === localState.playerId) marks.push('あなた');
+    const suffix = marks.length ? `（${marks.join('・')}）` : '';
+    return `<span class="player-chip">${p.isMasterHost ? '👑 ' : ''}${p.isNpc ? '🤖 ' : ''}${escapeHtml(p.name || '名無し')}${suffix}</span>`;
+  }
+
   async function ensureMasterRoom() {
     if (!localState.roomId) localState.roomId = genRoomId();
+    const masterName = masterPlayerName();
     saveLocal();
     if (!db) return;
     const ref = doc(db, 'insider_rooms', localState.roomId);
@@ -796,7 +820,9 @@
         options: {},
         customOption: '',
         topic: '',
-        players: {},
+        players: {
+          [localState.playerId]: { name: masterName, isMasterHost: true, joinedAt: Date.now() }
+        },
         assignments: {},
         npcLog: [],
         npcVotes: {},
@@ -805,6 +831,35 @@
         timerEndAt: null,
         updatedAt: Date.now()
       });
+    } else {
+      // マスターも参加者として登録する。再入室時は既存のマスター枠を
+      // 引き継いで重複登録しない（端末側のIDが変わっていても同じ枠に戻る）。
+      const data = snap.data();
+      const players = { ...(data.players || {}) };
+      const hostIds = Object.entries(players).filter(([, p]) => p && p.isMasterHost).map(([id]) => id);
+      if (hostIds.length && !hostIds.includes(localState.playerId)) {
+        localState.playerId = hostIds[0];
+        saveLocal();
+      }
+      let changed = false;
+      hostIds.forEach(id => {
+        if (id !== localState.playerId) { delete players[id]; changed = true; }
+      });
+      const mine = players[localState.playerId];
+      if (!mine || !mine.isMasterHost || mine.name !== masterName) {
+        players[localState.playerId] = {
+          ...(mine || {}),
+          name: masterName,
+          isMasterHost: true,
+          joinedAt: mine?.joinedAt || Date.now()
+        };
+        changed = true;
+      }
+      if (changed) {
+        const assignments = { ...(data.assignments || {}) };
+        hostIds.forEach(id => { if (id !== localState.playerId) delete assignments[id]; });
+        await updateDoc(ref, { players, assignments, updatedAt: Date.now() });
+      }
     }
     subscribeRoom(localState.roomId);
   }
@@ -919,7 +974,7 @@
 
     const pCount = Object.keys(roomData.players || {}).length;
     document.getElementById('roleSummary').textContent =
-      `役職合計：${total}枚 ／ 参加子プレイヤー：${pCount}人`;
+      `役職合計：${total}枚 ／ 参加プレイヤー：${pCount}人（マスター含む）`;
 
     container.querySelectorAll('button').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -979,7 +1034,7 @@
     const listEl = document.getElementById('masterPlayerList');
     listEl.innerHTML = players.length === 0
       ? '<span class="muted">まだ参加者がいません</span>'
-      : players.map(([id, p]) => `<span class="player-chip">${p.isNpc ? '🤖 ' : ''}${p.name || '名無し'}${p.isNpc ? '（準備完了）' : ''}</span>`).join('');
+      : players.map(([id, p]) => playerChip(id, p)).join('');
     document.getElementById('npcLogBox').textContent = npcLogText() || 'まだNPCの動きはありません';
     maybeScheduleNpcActions();
 
@@ -1004,7 +1059,7 @@
       document.getElementById('playerMemberCount').textContent = members.length;
       document.getElementById('playerMemberList').innerHTML = members.length === 0
         ? '<span class="muted">まだ参加者がいません</span>'
-        : members.map(([id, p]) => `<span class="player-chip">${p.isNpc ? '🤖 ' : ''}${p.name || '名無し'}${id === localState.playerId ? '（あなた）' : ''}</span>`).join('');
+        : members.map(([id, p]) => playerChip(id, p)).join('');
     }
   }
 
@@ -1192,10 +1247,9 @@
     hideTopicInput();
     if (!db || !roomData) return;
     const players = Object.keys(roomData.players || {});
-    if (players.length === 0) return alert('子プレイヤーがまだ参加していません。');
+    if (players.length === 0) return alert('参加プレイヤーがまだいません。');
     const pool = [];
     Object.entries(roomData.roles || {}).forEach(([role, count]) => {
-      if (role === 'master') return;
       for (let i = 0; i < count; i++) pool.push(role);
     });
     for (let i = pool.length - 1; i > 0; i--) {
@@ -1270,8 +1324,13 @@
     const ref = doc(db, 'insider_rooms', rId);
     const snap = await getDoc(ref);
     if (!snap.exists()) return (document.getElementById('joinStatus').textContent = '部屋が見つかりませんでした');
+    const existing = snap.data().players?.[localState.playerId];
     await updateDoc(ref, {
-      [`players.${localState.playerId}`]: { name: pName, joinedAt: Date.now() },
+      [`players.${localState.playerId}`]: {
+        name: pName,
+        joinedAt: existing?.joinedAt || Date.now(),
+        ...(existing?.isMasterHost ? { isMasterHost: true } : {})
+      },
       updatedAt: Date.now()
     });
     subscribeRoom(rId);
@@ -1282,13 +1341,15 @@
     joinRoom(document.getElementById('joinRoomInput').value, document.getElementById('playerNameInput').value);
   });
 
-  // ポップアップ表示ボタン
-  document.getElementById('btnOpenPlayerCard').addEventListener('click', () => {
+  // ポップアップ表示ボタン（子画面・マスター管理画面共通）
+  function openMyRoleCard() {
     const roleKey = roomData?.assignments?.[localState.playerId];
     if (!roleKey) return alert('まだ役職が配布されていません');
     const knowsTopic = roleKey === 'master' || roleKey === 'insider';
     openRoleModal(roleKey, knowsTopic);
-  });
+  }
+  document.getElementById('btnOpenPlayerCard').addEventListener('click', openMyRoleCard);
+  document.getElementById('btnOpenMasterCard').addEventListener('click', openMyRoleCard);
 
   // ハンバーガーメニュー
   const drawer = document.getElementById('ruleDrawer');
