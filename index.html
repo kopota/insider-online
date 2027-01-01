@@ -316,21 +316,27 @@
 
   <!-- ホーム画面（メニュー） -->
   <section id="view-home" class="card">
-    <h2>インサイダーゲーム オンライン</h2>
-    <p class="muted">
-      マスター（添田）が部屋を作り、招待URL・QRコードを子プレイヤーに共有してリアルタイムで役職＆お題を配信します。
+    <p class="muted" style="text-align:center; margin-top:0;">
+      お題を知るインサイダーを当てる協力＆推理オンラインパーティーゲーム
     </p>
+    <h2 style="text-align:center;">🕵️ インサイダーゲーム オンライン</h2>
+    <label class="muted">ニックネーム</label>
+    <input type="text" id="homeNickname" placeholder="ニックネームを入力" />
     <button class="btn btn-accent" id="goMasterAuth">
-      マスターとして新規の部屋を作る（添田用）
+      新しく部屋をつくる（マスター）
     </button>
-    <button class="btn btn-warn hidden" id="btnMasterRejoin">
-      🔑 マスターとして直前の部屋に入り直す
-    </button>
-    <button class="btn btn-warn" id="btnNpcTrial">
+    <label class="muted">4桁のルームコードで入室</label>
+    <div class="row">
+      <input type="text" id="homeRoomCode" placeholder="7156" inputmode="numeric" maxlength="4" style="margin-bottom:0; text-align:center; letter-spacing:4px;" />
+      <button class="btn btn-primary" id="btnHomeJoin" style="margin-bottom:0; white-space:nowrap;">入室</button>
+    </div>
+    <div id="rejoinBox" class="hidden" style="margin-top:14px; border:1px solid var(--border); border-radius:12px; padding:12px;">
+      <p class="muted" style="margin:0 0 10px; font-weight:bold;">前回の部屋が残っています</p>
+      <button class="btn btn-secondary" id="btnPlayerRejoin">ルーム ---- に再度入る</button>
+      <button class="btn btn-accent" id="btnMasterRejoin" style="margin-bottom:0;">👑 マスターとして再度入る</button>
+    </div>
+    <button class="btn btn-warn" id="btnNpcTrial" style="margin-top:14px;">
       🤖 NPCで試す（1人テスト）
-    </button>
-    <button class="btn btn-secondary" id="goPlayerJoin">
-      子プレイヤーとして部屋に参加する
     </button>
   </section>
 
@@ -419,21 +425,11 @@
     </div>
 
     <div class="card">
-      <h3>子プレイヤー招待（別ページURL / QRコード）</h3>
+      <h3>子プレイヤー招待（QRコード / URL）</h3>
       <div id="qrcode"></div>
       <div class="url-box" id="shareUrlBox"></div>
       <button class="btn btn-secondary" id="btnCopyUrl">招待URLをコピー</button>
-    </div>
-
-    <div class="card">
-      <h3>配布結果（マスター確認用）</h3>
-      <button class="btn btn-secondary" id="btnOpenMasterCard" style="margin-bottom:10px;">
-        マスターカードをポップアップ表示
-      </button>
-      <p class="muted" style="margin-top:0;">下枠は押している間だけ全員の内訳が表示されます。</p>
-      <div class="secret-box" id="masterSecretBox">
-        長押しして全員の役職・お題を確認
-      </div>
+      <button class="btn btn-primary" id="btnShareLine" style="margin-bottom:0;">LINEで共有</button>
     </div>
   </section>
 
@@ -446,10 +442,19 @@
       </div>
       <p class="muted" id="playerRuleLabel" style="margin:0 0 6px;">ルール：-</p>
       <div id="playerOptionsBox" class="muted" style="margin-bottom:10px;"></div>
-      <input type="text" id="joinRoomInput" placeholder="部屋ID（例：AB12）" />
-      <input type="text" id="playerNameInput" placeholder="あなたのニックネーム" />
+      <label class="muted">4桁のルームコード</label>
+      <input type="text" id="joinRoomInput" placeholder="7156" inputmode="numeric" maxlength="4" style="text-align:center; letter-spacing:4px;" />
+      <label class="muted">名前</label>
+      <input type="text" id="playerNameInput" placeholder="あなたの名前を入力" />
       <button class="btn btn-primary" id="btnJoinRoom">部屋に参加／名前を更新</button>
       <p class="muted" id="joinStatus" style="margin:8px 0 0;"></p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">参加メンバー (<span id="playerMemberCount">0</span>人)</h3>
+      <div class="player-list" id="playerMemberList">
+        <span class="muted">まだ参加者がいません</span>
+      </div>
     </div>
 
     <div class="card">
@@ -641,6 +646,7 @@
   let unsubscribeRoom = null;
   let timerTick = null;
   let pendingNpcCount = 0;
+  let pendingNewRoom = false;
   let npcScheduledKey = '';
 
   function getTopicsByDifficulty(diff) {
@@ -671,7 +677,7 @@
   }
 
   function genRoomId() {
-    return Math.random().toString(36).substring(2, 6).toUpperCase();
+    return String(1000 + Math.floor(Math.random() * 9000));
   }
 
   function formatSec(sec) {
@@ -680,12 +686,14 @@
   }
 
   function updateHomeButtons() {
-    const rejoinBtn = document.getElementById('btnMasterRejoin');
-    if (localState.roomId && localState.masterAuthed) {
-      rejoinBtn.textContent = `🔑 マスターとして部屋(${localState.roomId})に入り直す`;
-      rejoinBtn.classList.remove('hidden');
+    const nick = document.getElementById('homeNickname');
+    if (document.activeElement !== nick) nick.value = localState.playerName || '';
+    const box = document.getElementById('rejoinBox');
+    if (localState.roomId) {
+      document.getElementById('btnPlayerRejoin').textContent = `ルーム ${localState.roomId} に再度入る`;
+      box.classList.remove('hidden');
     } else {
-      rejoinBtn.classList.add('hidden');
+      box.classList.add('hidden');
     }
   }
 
@@ -710,6 +718,7 @@
       topicEl.textContent = `お題：${roomData?.topic || '未設定'}`;
       topicEl.classList.remove('hidden');
     } else {
+      topicEl.textContent = '';
       topicEl.classList.add('hidden');
     }
     backdrop.classList.add('open');
@@ -969,6 +978,11 @@
         : '';
       document.getElementById('playerOptionsBox').style.whiteSpace = 'pre-line';
       document.getElementById('playerNpcLogBox').textContent = npcLogText() || 'まだログはありません';
+      const members = Object.entries(roomData.players || {});
+      document.getElementById('playerMemberCount').textContent = members.length;
+      document.getElementById('playerMemberList').innerHTML = members.length === 0
+        ? '<span class="muted">まだ参加者がいません</span>'
+        : members.map(([id, p]) => `<span class="player-chip">${p.isNpc ? '🤖 ' : ''}${p.name || '名無し'}${id === localState.playerId ? '（あなた）' : ''}</span>`).join('');
     }
   }
 
@@ -1029,18 +1043,48 @@
   });
 
   document.getElementById('goMasterAuth').addEventListener('click', () => {
-    if (localState.masterAuthed && localState.roomId) {
-      if (confirm(`直前の部屋(${localState.roomId})を破棄して新しい部屋を作りますか？`)) {
-        localState.roomId = genRoomId();
-        saveLocal();
-        showView('master-room');
-      }
+    saveHomeNickname();
+    if (localState.masterAuthed) {
+      if (localState.roomId && !confirm(`前回の部屋(${localState.roomId})とは別に、新しい部屋を作りますか？`)) return;
+      localState.roomId = genRoomId();
+      saveLocal();
+      showView('master-room');
       return;
     }
+    pendingNewRoom = true;
     showView('master-auth');
   });
 
+  function saveHomeNickname() {
+    const name = document.getElementById('homeNickname').value.trim();
+    if (name) { localState.playerName = name; saveLocal(); }
+    return localState.playerName || '';
+  }
+
+  document.getElementById('homeNickname').addEventListener('change', saveHomeNickname);
+
+  document.getElementById('btnHomeJoin').addEventListener('click', async () => {
+    const code = document.getElementById('homeRoomCode').value.trim();
+    if (!code) return alert('4桁のルームコードを入力してください');
+    const name = saveHomeNickname() || 'プレイヤー';
+    showView('player');
+    document.getElementById('joinRoomInput').value = code;
+    document.getElementById('playerNameInput').value = name;
+    await joinRoom(code, name);
+  });
+
+  document.getElementById('btnPlayerRejoin').addEventListener('click', async () => {
+    if (!localState.roomId) return;
+    const name = saveHomeNickname() || localState.playerName || 'プレイヤー';
+    showView('player');
+    document.getElementById('joinRoomInput').value = localState.roomId;
+    document.getElementById('playerNameInput').value = name;
+    await joinRoom(localState.roomId, name);
+  });
+
   document.getElementById('btnMasterRejoin').addEventListener('click', () => {
+    saveHomeNickname();
+    pendingNewRoom = false;
     showView(localState.roomId && localState.masterAuthed ? 'master-room' : 'master-auth');
   });
 
@@ -1059,7 +1103,6 @@
   document.getElementById('btnAddNpc').addEventListener('click', () => addNpcs(1));
   document.getElementById('btnRemoveNpc').addEventListener('click', removeNpc);
 
-  document.getElementById('goPlayerJoin').addEventListener('click', () => showView('player'));
   document.getElementById('btnBackHomeFromAuth').addEventListener('click', () => showView('home'));
 
   document.getElementById('btnMasterLogin').addEventListener('click', () => {
@@ -1067,7 +1110,8 @@
     if (pass === MASTER_PASS) {
       document.getElementById('authError').classList.add('hidden');
       localState.masterAuthed = true;
-      if (pendingNpcCount > 0 || !localState.roomId) localState.roomId = genRoomId();
+      if (pendingNpcCount > 0 || pendingNewRoom || !localState.roomId) localState.roomId = genRoomId();
+      pendingNewRoom = false;
       saveLocal();
       showView('master-room');
     } else {
@@ -1181,13 +1225,21 @@
   });
 
   document.getElementById('btnCopyUrl').addEventListener('click', () => {
-    navigator.clipboard.writeText(document.getElementById('shareUrlBox').textContent).then(() => alert('招待URLをコピーしました'));
+    navigator.clipboard.writeText(document.getElementById('shareUrlBox').textContent)
+      .then(() => alert('招待URLをコピーしました'))
+      .catch(() => window.prompt('招待URLをコピーしてください', document.getElementById('shareUrlBox').textContent));
   });
 
-  document.getElementById('btnJoinRoom').addEventListener('click', async () => {
-    const rId = document.getElementById('joinRoomInput').value.trim().toUpperCase();
-    const pName = document.getElementById('playerNameInput').value.trim() || 'プレイヤー';
-    if (!rId) return alert('部屋IDを入力してください');
+  document.getElementById('btnShareLine').addEventListener('click', () => {
+    const url = document.getElementById('shareUrlBox').textContent;
+    const text = `インサイダーゲーム オンラインに参加してね！ルームコード：${localState.roomId}\n${url}`;
+    window.open('https://line.me/R/share?text=' + encodeURIComponent(text), '_blank');
+  });
+
+  async function joinRoom(rIdRaw, pNameRaw) {
+    const rId = String(rIdRaw || '').trim().toUpperCase();
+    const pName = String(pNameRaw || '').trim() || 'プレイヤー';
+    if (!rId) return alert('ルームコードを入力してください');
     localState.roomId = rId;
     localState.playerName = pName;
     saveLocal();
@@ -1201,37 +1253,19 @@
     });
     subscribeRoom(rId);
     document.getElementById('joinStatus').textContent = `参加完了：「${pName}」で待機中`;
+  }
+
+  document.getElementById('btnJoinRoom').addEventListener('click', () => {
+    joinRoom(document.getElementById('joinRoomInput').value, document.getElementById('playerNameInput').value);
   });
 
   // ポップアップ表示ボタン
-  document.getElementById('btnOpenMasterCard').addEventListener('click', () => {
-    openRoleModal('master', true);
-  });
-
   document.getElementById('btnOpenPlayerCard').addEventListener('click', () => {
     const roleKey = roomData?.assignments?.[localState.playerId];
     if (!roleKey) return alert('まだ役職が配布されていません');
     const knowsTopic = roleKey === 'master' || roleKey === 'insider';
     openRoleModal(roleKey, knowsTopic);
   });
-
-  // マスター長押し内訳
-  const masterBox = document.getElementById('masterSecretBox');
-  masterBox.addEventListener('pointerdown', () => {
-    masterBox.classList.add('revealed');
-    if (!roomData) return (masterBox.textContent = '読み込み中...');
-    const lines = [`お題：${roomData.topic || '未設定'}`];
-    Object.keys(roomData.players || {}).forEach(pid => {
-      const rKey = (roomData.assignments || {})[pid];
-      lines.push(`${roomData.players[pid].name}：${rKey ? (ROLE_LABELS[rKey] || rKey) : '未配布'}`);
-    });
-    masterBox.textContent = lines.join('\n');
-    masterBox.style.whiteSpace = 'pre-line';
-  });
-  ['pointerup', 'pointerleave'].forEach(ev => masterBox.addEventListener(ev, () => {
-    masterBox.classList.remove('revealed');
-    masterBox.textContent = '長押しして全員の役職・お題を確認';
-  }));
 
   // ハンバーガーメニュー
   const drawer = document.getElementById('ruleDrawer');
