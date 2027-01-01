@@ -704,6 +704,20 @@
     };
   }
 
+  // 配布時点で有効だったオプション。チェックボックスのON/OFFは次回配信時に
+  // 反映するだけで、配布済みのNG/魔術カードをその場で出し入れしない。
+  function dealtOptions() {
+    const saved = roomData && roomData.dealtOptions;
+    if (saved && typeof saved === 'object') {
+      return { ng_card: !!saved.ng_card, magic_card: !!saved.magic_card };
+    }
+    // dealtOptions導入前の部屋: 実際に配られたカードの有無から推定する
+    return {
+      ng_card: Number.isInteger(roomData?.ngCard),
+      magic_card: Object.keys(roomData?.magicCards || {}).length > 0
+    };
+  }
+
   function defaultOptionsForRule(rule) {
     return { ng_card: rule === 'black', magic_card: rule === 'magic' };
   }
@@ -793,13 +807,13 @@
   }
 
   function currentNgCard() {
-    if (!roomData || !effectiveOptions().ng_card) return null;
+    if (!roomData || !dealtOptions().ng_card) return null;
     const idx = roomData.ngCard;
     return Number.isInteger(idx) && NG_QUESTION_CARDS[idx] ? NG_QUESTION_CARDS[idx] : null;
   }
 
   function magicEntries() {
-    if (!roomData || !effectiveOptions().magic_card) return [];
+    if (!roomData || !dealtOptions().magic_card) return [];
     const magic = roomData.magicCards || {};
     return Object.entries(roomData.players || {})
       .filter(([pid]) => Number.isInteger(magic[pid]) && MAGIC_CARDS[magic[pid]])
@@ -867,6 +881,7 @@
   let topicVisible = false;
   let lastDealKey = null;
   let dealBaselineReady = false;
+  let prevDealSnapshot = null; // { dealId, assignmentsJson }
 
   function getTopicsByDifficulty(diff) {
     const src = window.INSIDER_TOPICS;
@@ -1007,7 +1022,7 @@
       const insiders = namesOf('insider');
       if (insiders.length) lines.push(`インサイダーは ${insiders.join('、')} です`);
     }
-    if (effectiveOptions().magic_card) {
+    if (dealtOptions().magic_card) {
       const idx = (roomData.magicCards || {})[myId];
       if (Number.isInteger(idx) && MAGIC_CARDS[idx]) {
         lines.push(`🪄 魔術カード：${MAGIC_CARDS[idx].text}`);
@@ -1025,6 +1040,7 @@
     if (!db || !roomId) return;
     dealBaselineReady = false;
     lastDealKey = null;
+    prevDealSnapshot = null;
     if (unsubscribeRoom) unsubscribeRoom();
     unsubscribeRoom = onSnapshot(doc(db, 'insider_rooms', roomId), (snap) => {
       if (!snap.exists()) return;
@@ -1038,15 +1054,21 @@
       if (localState.view === 'player') renderPlayerUI();
       // 役が配られたら自分の役職を自動でポップアップ（配信ごとに1回だけ。
       // 入室・再読み込み時点ですでに配られていた分では開かない）
-      const dealKey = roomData.dealId
-        ? roomId + ':' + roomData.dealId
-        : (Object.keys(roomData.assignments || {}).length
-            ? roomId + ':legacy:' + JSON.stringify(roomData.assignments) + '|' + (roomData.topic || '')
-            : null);
+      // ポップアップは「配信ボタンで配られた」ときだけ。dealIdかassignmentsが
+      // 前回スナップショットから実際に変わった場合に限るので、オプションの
+      // チェック変更など配布と無関係な更新では開かない。
+      const assignmentsJson = JSON.stringify(roomData.assignments || {});
+      const hasAssignments = Object.keys(roomData.assignments || {}).length > 0;
+      const dealKey = hasAssignments
+        ? roomId + ':' + (roomData.dealId || ('legacy:' + assignmentsJson + '|' + (roomData.topic || '')))
+        : null;
+      const prev = prevDealSnapshot;
+      prevDealSnapshot = { dealId: roomData.dealId || null, assignmentsJson };
       if (!dealBaselineReady) {
         dealBaselineReady = true;
         lastDealKey = dealKey;
-      } else if (dealKey && dealKey !== lastDealKey) {
+      } else if (dealKey && dealKey !== lastDealKey && prev
+          && (prev.dealId !== (roomData.dealId || null) || prev.assignmentsJson !== assignmentsJson)) {
         lastDealKey = dealKey;
         if ((localState.view === 'master-room' || localState.view === 'player')
             && roomData.assignments?.[localState.playerId]) {
@@ -1287,25 +1309,34 @@
   function renderOptionsEditor() {
     if (!roomData) return;
     const container = document.getElementById('optionsContainer');
-    container.innerHTML = '';
     const activeOpts = effectiveOptions();
 
-    OPTION_DEFS.forEach(opt => {
-      const label = document.createElement('label');
-      label.className = 'option-item';
-      const checked = activeOpts[opt.id] ? 'checked' : '';
-      label.innerHTML = `
-        <input type="checkbox" data-opt="${opt.id}" ${checked} />
-        <span>${opt.label}</span>
-      `;
-      label.querySelector('input').addEventListener('change', async (e) => {
-        if (!db) return;
-        await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
-          options: { ...effectiveOptions(), [opt.id]: e.target.checked },
-          updatedAt: Date.now()
+    // チェックボックスは初回だけ作り、以降はchecked状態だけ更新する。
+    // スナップショットのたびに作り直すと、操作中のタップが下の要素へ
+    // 抜けたり二重に発火したりする恐れがあるため。
+    if (!container.querySelector('input[data-opt]')) {
+      OPTION_DEFS.forEach(opt => {
+        const label = document.createElement('label');
+        label.className = 'option-item';
+        label.innerHTML = `
+          <input type="checkbox" data-opt="${opt.id}" />
+          <span>${opt.label}</span>
+        `;
+        label.querySelector('input').addEventListener('change', async (e) => {
+          e.stopPropagation();
+          if (!db || !localState.roomId) return;
+          // オプションは保存・同期だけ。役職の配布やポップアップはしない
+          // （反映は次回「役職をシャッフルして全員に配信」を押したとき）。
+          await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
+            options: { ...effectiveOptions(), [opt.id]: e.target.checked },
+            updatedAt: Date.now()
+          });
         });
+        container.appendChild(label);
       });
-      container.appendChild(label);
+    }
+    container.querySelectorAll('input[data-opt]').forEach(input => {
+      if (document.activeElement !== input) input.checked = !!activeOpts[input.dataset.opt];
     });
 
     if (document.activeElement !== document.getElementById('customOptionInput')) {
@@ -1515,6 +1546,8 @@
       assignments: {},
       ngCard: null,
       magicCards: {},
+      dealtOptions: { ng_card: false, magic_card: false },
+      dealId: null,
       updatedAt: Date.now()
     });
   });
@@ -1587,6 +1620,7 @@
       topic,
       ngCard,
       magicCards,
+      dealtOptions: opts,
       dealId: Date.now(),
       npcLog: [],
       npcVotes: {},
@@ -1603,6 +1637,7 @@
       assignments: {},
       ngCard: null,
       magicCards: {},
+      dealtOptions: { ng_card: false, magic_card: false },
       dealId: null,
       npcLog: [],
       npcVotes: {},
