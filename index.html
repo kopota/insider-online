@@ -382,9 +382,10 @@
         <option value="all">すべてからランダム（900語）</option>
       </select>
 
-      <label class="muted">お題</label>
+      <label class="muted">お題（伏せ字で表示）</label>
       <div class="row">
-        <input type="text" id="topicInput" placeholder="お題を入力（例：りんご）" style="margin-bottom:0;" />
+        <input type="password" id="topicInput" placeholder="お題を入力（伏せ字で表示）" autocomplete="off" style="margin-bottom:0; flex:1; min-width:0;" />
+        <button class="icon-btn" id="btnToggleTopic" type="button" aria-pressed="false" title="お題を表示／非表示" style="white-space:nowrap;">👁 表示</button>
         <button class="icon-btn" id="btnRandomTopic" style="white-space:nowrap;">🎲 ランダム</button>
       </div>
 
@@ -697,7 +698,15 @@
     }
   }
 
+  function hideTopicInput() {
+    const input = document.getElementById('topicInput');
+    const btn = document.getElementById('btnToggleTopic');
+    if (input) input.type = 'password';
+    if (btn) { btn.textContent = '👁 表示'; btn.setAttribute('aria-pressed', 'false'); }
+  }
+
   function showView(view) {
+    hideTopicInput();
     localState.view = view;
     saveLocal();
     ['home', 'master-auth', 'master-room', 'player'].forEach(v => {
@@ -724,13 +733,15 @@
     backdrop.classList.add('open');
   }
 
-  document.getElementById('btnCloseRoleModal').addEventListener('click', () => {
+  function closeRoleModal() {
+    const topicEl = document.getElementById('roleModalTopic');
+    topicEl.textContent = '';
+    topicEl.classList.add('hidden');
     document.getElementById('roleModalBackdrop').classList.remove('open');
-  });
+  }
+  document.getElementById('btnCloseRoleModal').addEventListener('click', closeRoleModal);
   document.getElementById('roleModalBackdrop').addEventListener('click', (e) => {
-    if (e.target.id === 'roleModalBackdrop') {
-      document.getElementById('roleModalBackdrop').classList.remove('open');
-    }
+    if (e.target.id === 'roleModalBackdrop') closeRoleModal();
   });
 
   function subscribeRoom(roomId) {
@@ -1156,10 +1167,21 @@
     });
   });
 
+  document.getElementById('btnToggleTopic').addEventListener('click', () => {
+    const input = document.getElementById('topicInput');
+    const btn = document.getElementById('btnToggleTopic');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.textContent = show ? '🙈 隠す' : '👁 表示';
+    btn.setAttribute('aria-pressed', String(show));
+  });
+
   document.getElementById('btnRandomTopic').addEventListener('click', async () => {
+    hideTopicInput();
     const pool = getTopicsByDifficulty(localState.difficulty || 'normal');
     const topic = pool[Math.floor(Math.random() * pool.length)];
     document.getElementById('topicInput').value = topic;
+    hideTopicInput();
     if (!db || !localState.roomId) return;
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       topic,
@@ -1168,6 +1190,7 @@
   });
 
   document.getElementById('btnDealRoles').addEventListener('click', async () => {
+    hideTopicInput();
     if (!db || !roomData) return;
     const players = Object.keys(roomData.players || {});
     if (players.length === 0) return alert('子プレイヤーがまだ参加していません。');
@@ -1193,6 +1216,7 @@
   });
 
   document.getElementById('btnResetRound').addEventListener('click', async () => {
+    hideTopicInput();
     if (!db || !localState.roomId) return;
     npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
