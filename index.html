@@ -106,7 +106,7 @@
       gap: 10px;
       margin-bottom: 10px;
     }
-    input[type="text"], input[type="password"], select, textarea {
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
       width: 100%;
       padding: 10px 12px;
       border-radius: 8px;
@@ -374,8 +374,16 @@
       <div id="rolesContainer" style="margin-top:8px;"></div>
       <p class="muted" id="roleSummary" style="margin:6px 0 12px;"></p>
 
-      <label class="muted">制限・魔法などのオプション設定</label>
+      <label class="muted">オプション設定（どのルールでも付けられます）</label>
       <div id="optionsContainer" class="option-list"></div>
+      <label class="muted" style="margin-top:10px; display:block;">制限時間（マスターが自由に設定）</label>
+      <div class="row" style="align-items:center;">
+        <input type="number" id="timerMinutesInput" min="0" max="180" step="1" inputmode="numeric" style="flex:1; margin-bottom:0;" aria-label="制限時間（分）" />
+        <span>分</span>
+        <input type="number" id="timerSecondsInput" min="0" max="59" step="1" inputmode="numeric" style="flex:1; margin-bottom:0;" aria-label="制限時間（秒）" />
+        <span>秒</span>
+        <button class="btn btn-secondary" id="btnApplyTimerDuration" type="button" style="width:auto; margin-bottom:0; white-space:nowrap;">時間を設定</button>
+      </div>
       <textarea id="customOptionInput" rows="2" placeholder="追加のローカル制限・魔法ルールがあれば自由に入力（全員の画面に表示されます）" style="margin-top:8px;"></textarea>
 
       <label class="muted">お題の難易度（ジャンルなし・各300語）</label>
@@ -511,6 +519,7 @@
 <!-- 役割カード ポップアップ -->
 <div class="role-modal-backdrop" id="roleModalBackdrop">
   <div class="role-modal">
+    <div id="roleModalInstruction" style="font-weight:800; font-size:17px; text-align:center; margin-bottom:10px;">📱 全員5秒スマホを見てください</div>
     <img id="roleModalImg" src="" alt="役割カード" />
     <div class="role-topic-box hidden" id="roleModalTopic"></div>
     <div class="role-info-box hidden" id="roleModalInfo"></div>
@@ -555,7 +564,7 @@
       フォロワーとインサイダーは、お互いに誰がフォロワーで誰がインサイダーかを知っています。<br>
       フォロワーはインサイダーが吊られないよう誘導や弁護をします。<br>
       <strong>勝敗：</strong>インサイダーが最多票なら庶民陣営の勝ち。それ以外ならインサイダー＆フォロワーの勝ち。<br>
-      <strong>NG質問カード：</strong>配信時にNG質問カード5枚から1枚がランダムに選ばれ、全員の画面に表示されます。そのカテゴリの質問は禁止です。
+      <strong>NG質問カード：</strong>オプションで「NG質問カード（NGワード）」をONにすると（どのルールでも付けられます）、配信時にNG質問カード5枚から1枚がランダムに選ばれ、全員の画面に表示されます。そのカテゴリの質問は禁止です。
     </p>
   </div>
 
@@ -589,7 +598,7 @@
         </li>
       </ol>
       <p style="margin:10px 0 0;">
-        <strong>魔術カード：</strong>配信時に魔術カード35枚から、マスター役以外の各参加者へ重複なしで1枚ずつランダムに配られます。自分の魔術カードは役割カードと自分の画面で確認できます。
+        <strong>魔術カード：</strong>オプションで「魔術カード」をONにすると（どのルールでも付けられます）、配信時に魔術カード35枚から、マスター役以外の各参加者へ重複なしで1枚ずつランダムに配られます。自分の魔術カードは役割カードと自分の画面で確認できます。
       </p>
     </div>
   </div>
@@ -661,42 +670,50 @@
     classic: {
       name: '通常ルール',
       defaultTime: 300,
-      roles: { master: 1, insider: 1, citizen: 2 },
-      options: [
-        { id: 'short_time', label: '制限時間を短縮（3分モード）' },
-        { id: 'no_unknown', label: 'マスターの「わからない」禁止' }
-      ]
+      roles: { master: 1, insider: 1, citizen: 2 }
     },
     black: {
       name: 'インサイダーゲーム ブラック',
       defaultTime: 300,
-      roles: { master: 1, insider: 1, follower: 1, citizen: 2 },
-      options: [
-        { id: 'ng_question', label: 'NG質問制限あり' },
-        { id: 'limit_questions', label: '質問回数制限あり' },
-        { id: 'follower_knows_insider', label: 'フォロワーがインサイダーを確認可' }
-      ]
+      roles: { master: 1, insider: 1, follower: 1, citizen: 2 }
     },
     magic: {
       name: 'インサイダーゲーム マジック',
       defaultTime: 300,
-      roles: { master: 1, insider: 1, citizen: 2 },
-      options: [
-        { id: 'magic_skip', label: '魔法：質問を1回スキップ' },
-        { id: 'magic_hint', label: '魔法：追加ヒントを使用可' },
-        { id: 'magic_swap', label: '魔法：投票時の特殊効果あり' }
-      ]
+      roles: { master: 1, insider: 1, citizen: 2 }
     },
     five: {
       name: 'ローカルルール：5枚方式（3人用）',
       defaultTime: 240,
-      roles: { master: 1, insider: 2, citizen: 2 },
-      options: [
-        { id: 'five_double', label: 'ダブルインサイダーあり' },
-        { id: 'five_peace', label: '平和村（全員庶民）あり' }
-      ]
+      roles: { master: 1, insider: 2, citizen: 2 }
     }
   };
+
+  // 共通オプション（どのルールでも付けられる）
+  const OPTION_DEFS = [
+    { id: 'ng_card', label: 'NG質問カード（NGワード）' },
+    { id: 'magic_card', label: '魔術カード' }
+  ];
+
+  // 未設定の旧部屋では、ブラックはNG・魔術はマジックを既定ONとして扱う
+  function effectiveOptions() {
+    const saved = (roomData && roomData.options) || {};
+    return {
+      ng_card: typeof saved.ng_card === 'boolean' ? saved.ng_card : roomData?.rule === 'black',
+      magic_card: typeof saved.magic_card === 'boolean' ? saved.magic_card : roomData?.rule === 'magic'
+    };
+  }
+
+  function defaultOptionsForRule(rule) {
+    return { ng_card: rule === 'black', magic_card: rule === 'magic' };
+  }
+
+  // マスターが自由設定した制限時間（秒）。未設定ならルールの既定値。
+  function timerDurationSeconds() {
+    const v = roomData?.timerDurationSeconds;
+    if (Number.isFinite(v) && v > 0) return Math.floor(v);
+    return (RULE_CONFIG[roomData?.rule] || RULE_CONFIG.classic).defaultTime;
+  }
 
   // ブラック「NG質問カード」全5枚（添田提供データ）
   const NG_QUESTION_CARDS = [
@@ -776,13 +793,13 @@
   }
 
   function currentNgCard() {
-    if (!roomData || roomData.rule !== 'black') return null;
+    if (!roomData || !effectiveOptions().ng_card) return null;
     const idx = roomData.ngCard;
     return Number.isInteger(idx) && NG_QUESTION_CARDS[idx] ? NG_QUESTION_CARDS[idx] : null;
   }
 
   function magicEntries() {
-    if (!roomData || roomData.rule !== 'magic') return [];
+    if (!roomData || !effectiveOptions().magic_card) return [];
     const magic = roomData.magicCards || {};
     return Object.entries(roomData.players || {})
       .filter(([pid]) => Number.isInteger(magic[pid]) && MAGIC_CARDS[magic[pid]])
@@ -848,6 +865,8 @@
   let pendingNewRoom = false;
   let npcScheduledKey = '';
   let topicVisible = false;
+  let lastDealKey = null;
+  let dealBaselineReady = false;
 
   function getTopicsByDifficulty(diff) {
     const src = window.INSIDER_TOPICS;
@@ -988,7 +1007,7 @@
       const insiders = namesOf('insider');
       if (insiders.length) lines.push(`インサイダーは ${insiders.join('、')} です`);
     }
-    if (roomData.rule === 'magic') {
+    if (effectiveOptions().magic_card) {
       const idx = (roomData.magicCards || {})[myId];
       if (Number.isInteger(idx) && MAGIC_CARDS[idx]) {
         lines.push(`🪄 魔術カード：${MAGIC_CARDS[idx].text}`);
@@ -1004,6 +1023,8 @@
 
   function subscribeRoom(roomId) {
     if (!db || !roomId) return;
+    dealBaselineReady = false;
+    lastDealKey = null;
     if (unsubscribeRoom) unsubscribeRoom();
     unsubscribeRoom = onSnapshot(doc(db, 'insider_rooms', roomId), (snap) => {
       if (!snap.exists()) return;
@@ -1015,6 +1036,25 @@
       }
       if (localState.view === 'master-room') renderMasterUI();
       if (localState.view === 'player') renderPlayerUI();
+      // 役が配られたら自分の役職を自動でポップアップ（配信ごとに1回だけ。
+      // 入室・再読み込み時点ですでに配られていた分では開かない）
+      const dealKey = roomData.dealId
+        ? roomId + ':' + roomData.dealId
+        : (Object.keys(roomData.assignments || {}).length
+            ? roomId + ':legacy:' + JSON.stringify(roomData.assignments) + '|' + (roomData.topic || '')
+            : null);
+      if (!dealBaselineReady) {
+        dealBaselineReady = true;
+        lastDealKey = dealKey;
+      } else if (dealKey && dealKey !== lastDealKey) {
+        lastDealKey = dealKey;
+        if ((localState.view === 'master-room' || localState.view === 'player')
+            && roomData.assignments?.[localState.playerId]) {
+          openMyRoleCard();
+        }
+      } else if (!dealKey) {
+        lastDealKey = null;
+      }
     });
   }
 
@@ -1064,7 +1104,7 @@
         roomId: localState.roomId,
         rule: 'classic',
         roles: { ...RULE_CONFIG.classic.roles },
-        options: {},
+        options: defaultOptionsForRule('classic'),
         customOption: '',
         topic: '',
         players: {
@@ -1075,6 +1115,7 @@
         magicCards: {},
         npcLog: [],
         npcVotes: {},
+        timerDurationSeconds: RULE_CONFIG.classic.defaultTime,
         timerSeconds: RULE_CONFIG.classic.defaultTime,
         timerRunning: false,
         timerEndAt: null,
@@ -1247,10 +1288,9 @@
     if (!roomData) return;
     const container = document.getElementById('optionsContainer');
     container.innerHTML = '';
-    const cfg = RULE_CONFIG[roomData.rule] || RULE_CONFIG.classic;
-    const activeOpts = roomData.options || {};
+    const activeOpts = effectiveOptions();
 
-    cfg.options.forEach(opt => {
+    OPTION_DEFS.forEach(opt => {
       const label = document.createElement('label');
       label.className = 'option-item';
       const checked = activeOpts[opt.id] ? 'checked' : '';
@@ -1261,7 +1301,7 @@
       label.querySelector('input').addEventListener('change', async (e) => {
         if (!db) return;
         await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
-          [`options.${opt.id}`]: e.target.checked,
+          options: { ...effectiveOptions(), [opt.id]: e.target.checked },
           updatedAt: Date.now()
         });
       });
@@ -1281,6 +1321,11 @@
     renderTopicDisplay();
     renderRolesEditor();
     renderOptionsEditor();
+    const dur = timerDurationSeconds();
+    const minEl = document.getElementById('timerMinutesInput');
+    const secEl = document.getElementById('timerSecondsInput');
+    if (document.activeElement !== minEl) minEl.value = Math.floor(dur / 60);
+    if (document.activeElement !== secEl) secEl.value = dur % 60;
 
     const players = Object.entries(roomData.players || {});
     document.getElementById('playerCount').textContent = players.length;
@@ -1301,8 +1346,9 @@
     if (roomData) {
       const cfg = RULE_CONFIG[roomData.rule] || RULE_CONFIG.classic;
       document.getElementById('playerRuleLabel').textContent = `ルール：${cfg.name}`;
-      const activeLabels = cfg.options
-        .filter(o => roomData.options && roomData.options[o.id])
+      const effOpts = effectiveOptions();
+      const activeLabels = OPTION_DEFS
+        .filter(o => effOpts[o.id])
         .map(o => `・${o.label}`);
       if (roomData.customOption) activeLabels.push(`・${roomData.customOption}`);
       document.getElementById('playerOptionsBox').textContent = activeLabels.length
@@ -1460,8 +1506,10 @@
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       rule,
       roles: { ...RULE_CONFIG[rule].roles },
-      options: {},
-      timerSeconds: RULE_CONFIG[rule].defaultTime,
+      options: defaultOptionsForRule(rule),
+      timerSeconds: Number.isFinite(roomData?.timerDurationSeconds) && roomData.timerDurationSeconds > 0
+        ? Math.floor(roomData.timerDurationSeconds)
+        : RULE_CONFIG[rule].defaultTime,
       timerRunning: false,
       timerEndAt: null,
       assignments: {},
@@ -1527,9 +1575,10 @@
     // 配信のたびにお題もシャッフルして渡す（表示は非表示のまま）
     const topic = pickRandomTopic();
     if (roomData) roomData.topic = topic;
-    // ブラックはNG質問カードを1枚、マジックは魔術カードを配る。それ以外は出さない。
-    const ngCard = roomData.rule === 'black' ? pickNgCardIndex(roomData.ngCard) : null;
-    const magicCards = roomData.rule === 'magic' ? dealMagicCards(assignments) : {};
+    // オプションONなら、どのルールでもNG質問カード／魔術カードを配る。
+    const opts = effectiveOptions();
+    const ngCard = opts.ng_card ? pickNgCardIndex(roomData.ngCard) : null;
+    const magicCards = opts.magic_card ? dealMagicCards(assignments) : {};
     hideTopicInput();
     closeRoleModal();
     npcScheduledKey = '';
@@ -1538,11 +1587,11 @@
       topic,
       ngCard,
       magicCards,
+      dealId: Date.now(),
       npcLog: [],
       npcVotes: {},
       updatedAt: Date.now()
     });
-    alert(`役職を ${players.length} 人に配信しました！`);
   });
 
   document.getElementById('btnResetRound').addEventListener('click', async () => {
@@ -1554,11 +1603,27 @@
       assignments: {},
       ngCard: null,
       magicCards: {},
+      dealId: null,
       npcLog: [],
       npcVotes: {},
       timerRunning: false,
       timerEndAt: null,
-      timerSeconds: RULE_CONFIG[roomData?.rule || 'classic'].defaultTime,
+      timerSeconds: timerDurationSeconds(),
+      updatedAt: Date.now()
+    });
+  });
+
+  document.getElementById('btnApplyTimerDuration').addEventListener('click', async () => {
+    if (!db || !localState.roomId) return;
+    const mins = Math.max(0, parseInt(document.getElementById('timerMinutesInput').value, 10) || 0);
+    const secs = Math.min(59, Math.max(0, parseInt(document.getElementById('timerSecondsInput').value, 10) || 0));
+    const total = mins * 60 + secs;
+    if (total <= 0) return alert('制限時間は1秒以上で設定してください');
+    await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
+      timerDurationSeconds: total,
+      timerSeconds: total,
+      timerRunning: false,
+      timerEndAt: null,
       updatedAt: Date.now()
     });
   });
@@ -1569,7 +1634,7 @@
       const remain = roomData.timerEndAt ? Math.max(0, Math.ceil((roomData.timerEndAt - Date.now()) / 1000)) : roomData.timerSeconds;
       await updateDoc(doc(db, 'insider_rooms', localState.roomId), { timerRunning: false, timerSeconds: remain, timerEndAt: null });
     } else {
-      const remain = roomData.timerSeconds > 0 ? roomData.timerSeconds : RULE_CONFIG[roomData.rule].defaultTime;
+      const remain = roomData.timerSeconds > 0 ? roomData.timerSeconds : timerDurationSeconds();
       await updateDoc(doc(db, 'insider_rooms', localState.roomId), { timerRunning: true, timerEndAt: Date.now() + remain * 1000 });
     }
   });
@@ -1577,7 +1642,7 @@
   document.getElementById('btnTimerReset').addEventListener('click', async () => {
     if (!db || !roomData) return;
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
-      timerRunning: false, timerEndAt: null, timerSeconds: RULE_CONFIG[roomData.rule].defaultTime
+      timerRunning: false, timerEndAt: null, timerSeconds: timerDurationSeconds()
     });
   });
 
