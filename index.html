@@ -283,6 +283,23 @@
       border-bottom: 1px solid var(--border);
       padding: 12px 0;
     }
+    .ng-card-box {
+      border: 2px solid var(--accent);
+      background: #2b1313;
+      border-radius: 12px;
+      padding: 12px;
+      line-height: 1.6;
+    }
+    .magic-card-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      line-height: 1.6;
+      font-size: 14px;
+    }
+    .magic-card-item.mine { border-color: var(--warn); }
     .hidden { display: none !important; }
     .muted { color: var(--muted); font-size: 13px; }
   </style>
@@ -387,6 +404,16 @@
       </button>
     </div>
 
+    <div class="card hidden" id="masterNgCardCard">
+      <h3 style="margin-top:0;">🚫 NG質問カード</h3>
+      <div class="ng-card-box" id="masterNgCardBody"></div>
+    </div>
+
+    <div class="card hidden" id="masterMagicCard">
+      <h3 style="margin-top:0;">🪄 魔術カード一覧（誰にどの魔術をかけたか）</h3>
+      <div id="masterMagicList"></div>
+    </div>
+
     <div class="card">
       <div class="row">
         <h3 style="margin:0;">参加中のプレイヤー (<span id="playerCount">0</span>人)</h3>
@@ -446,6 +473,17 @@
       <div class="player-list" id="playerMemberList">
         <span class="muted">まだ参加者がいません</span>
       </div>
+    </div>
+
+    <div class="card hidden" id="playerNgCardCard">
+      <h3 style="margin-top:0;">🚫 NG質問カード</h3>
+      <div class="ng-card-box" id="playerNgCardBody"></div>
+    </div>
+
+    <div class="card hidden" id="playerMagicCard">
+      <h3 style="margin-top:0;">🪄 魔術カード</h3>
+      <div id="playerMyMagic"></div>
+      <div id="playerMagicList"></div>
     </div>
 
     <div class="card">
@@ -516,7 +554,8 @@
       <strong>追加：</strong>フォロワー（インサイダーの味方・お題は知らない）<br>
       フォロワーとインサイダーは、お互いに誰がフォロワーで誰がインサイダーかを知っています。<br>
       フォロワーはインサイダーが吊られないよう誘導や弁護をします。<br>
-      <strong>勝敗：</strong>インサイダーが最多票なら庶民陣営の勝ち。それ以外ならインサイダー＆フォロワーの勝ち。
+      <strong>勝敗：</strong>インサイダーが最多票なら庶民陣営の勝ち。それ以外ならインサイダー＆フォロワーの勝ち。<br>
+      <strong>NG質問カード：</strong>配信時にNG質問カード5枚から1枚がランダムに選ばれ、全員の画面に表示されます。そのカテゴリの質問は禁止です。
     </p>
   </div>
 
@@ -549,6 +588,9 @@
           当てられなければ<strong>庶民とインサイダーの勝利</strong>です。
         </li>
       </ol>
+      <p style="margin:10px 0 0;">
+        <strong>魔術カード：</strong>配信時に魔術カード35枚から、マスター役以外の各参加者へ重複なしで1枚ずつランダムに配られます。自分の魔術カードは役割カードと自分の画面で確認できます。
+      </p>
     </div>
   </div>
 
@@ -655,6 +697,140 @@
       ]
     }
   };
+
+  // ブラック「NG質問カード」全5枚（添田提供データ）
+  const NG_QUESTION_CARDS = [
+    { category: 'マスター', rule: 'マスターに関する質問をしてはいけない', examples: '「それを持っていますか？」「やったことがありますか？」' },
+    { category: '数字', rule: '「数字」を使った質問はしてはいけない', examples: '「それは1人でできますか？」「100年前からありますか？」' },
+    { category: '見た目', rule: '見た目に関する質問をしてはいけない', examples: '「赤いですか？」「キレイですか？」「丸いですか？」' },
+    { category: '材質', rule: '材質に関する質問をしてはいけない', examples: '「それは硬いですか？」「鉄が含まれますか？」' },
+    { category: '用途・使い方', rule: '用途・使用法に関する質問の禁止（※日本語版カード実物文面は未確認）', examples: '「何に使うものですか？」等' }
+  ];
+
+  // マジック「魔術カード」全35枚（公式・レビュー確認済みベース8枚＋オリジナル追加27枚、添田提供データ）
+  const MAGIC_CARDS = [
+    { text: 'あなたはヒソヒソとしか話せなくな〜る', effect: '声を出さず、ささやき声（ヒソヒソ声）でしか話せない。' },
+    { text: 'あなたはロボットにな〜る', effect: '感情のない機械的な口調（カタコト・単調なトーン）で話す。' },
+    { text: 'あなたはネズミにな〜る', effect: '語尾に「〜チュー」をつけ、少し甲高い声で話す。' },
+    { text: 'あなたは常にあわててしま〜う', effect: '常に焦りながら早口で慌てふためいた様子で話す。' },
+    { text: 'あなたは腹痛にな〜る', effect: 'お腹が痛くて苦しそうな声と態度で話す。' },
+    { text: 'あなたは100歳にな〜る', effect: '100歳の老人のような声で、語尾に「〜じゃ」「〜かのう」をつけて話す。' },
+    { text: 'あなたは子供にな〜る', effect: '小さな子供になりきり、無邪気な口調で話す。' },
+    { text: 'あなたは特定の言葉でしか相槌を打てなくな〜る', effect: '相槌や返事をすべて「なるほど〜！」（または「たしかに〜！」）だけで行う。' },
+    { text: 'あなたはオネエにな〜る', effect: 'テンション高めのオネエ口調で話す。' },
+    { text: 'あなたは超スローモーションにな〜る', effect: 'すべての発言を極端にゆっくりとしたスピードで話す。' },
+    { text: 'あなたはカタコトの外国人にな〜る', effect: '日本語を覚えたての外国人のようなカタコトで話す。' },
+    { text: 'あなたは偉そうな王様にな〜る', effect: '上から目線の尊大な口調（語尾に「〜である」「〜なのだ」等）で話す。' },
+    { text: 'あなたは語尾が「〜ニャ」にな〜る', effect: 'ネコになりきり、すべての発言の語尾に「〜ニャ」をつける。' },
+    { text: 'あなたは極度の寒がりにな〜る', effect: '震え声で「さむっ…」と挟みながら話す。' },
+    { text: 'あなたは質問の最初に「えっと、あの…」をつけてしま〜う', effect: '自分が発言する際、必ず最初に「えっと、あの…」をつける。' },
+    { text: 'あなたはめちゃくちゃ眠たくな〜る', effect: 'ウトウトした声であくびを挟みながら話す。' },
+    { text: 'あなたは熱血体育教師にな〜る', effect: '気合の入った体育会系ノリ（「〜か！」「気合だ！」など）で話す。' },
+    { text: 'あなたは超ド天然のお嬢様にな〜る', effect: '優雅なお嬢様口調（「〜ですわ」「〜かしら」）で質問する。' },
+    { text: 'あなたは関西弁のおばちゃんにな〜る', effect: '距離感近めのコテコテの関西弁（「〜なん？」「知らんけど」）で話す。' },
+    { text: 'あなたは謎の予言者にな〜る', effect: '「私には見える…」「運命が告げている…」など意味深な前置きをする。' },
+    { text: 'あなたは極度の人見知りにな〜る', effect: '消え入りそうな声で、相手の目を見ずにオドオドと質問する。' },
+    { text: 'あなたはニュースキャスターにな〜る', effect: '冷静でハキハキとした口調で「次の質問です。」と挟みながら話す。' },
+    { text: 'あなたはヤンキーにな〜る', effect: '少し柄の悪い口調（「〜っすか？」「マジかよ」など）で話す。' },
+    { text: 'あなたは質問の前に毎回「ズバリ聞きますが」をつけてしま〜う', effect: '発言の頭に必ず「ズバリ聞きますが」をつける。' },
+    { text: 'あなたは常に疑問形でしか話せなくな〜る', effect: '相槌も感想も、すべての語尾を「〜ですか？」「〜でしょうか？」にする。' },
+    { text: 'あなたはカタカナ語が使えなくな〜る', effect: '英語・カタカナ語を言わないよう、無理やり日本語に言い換えて話す。' },
+    { text: 'あなたは3秒以内に話し終えなければならなくな〜る', effect: '一回の発言・質問をできる限り短く、早口でスパッと切る。' },
+    { text: 'あなたは必ず隣の人に同意を求めてしま〜う', effect: '質問した直後に「……ですよね？」と誰かに振る。' },
+    { text: 'あなたは一人称が「拙者」にな〜る', effect: '武士・忍者のような口調で、一人称「拙者」、語尾「〜でござる」で話す。' },
+    { text: 'あなたは常に笑いをこらえてしま〜う', effect: 'ニヤニヤ・クスクスと今にも吹き出しそうな状態で話す。' },
+    { text: 'あなたは何かを食べている最中にな〜る', effect: 'モグモグと口の中に何か入っている風で話す。' },
+    { text: 'あなたは激辛料理を食べた直後にな〜る', effect: '「ヒィー」「辛っ！」と息を吸ったりハァハァしたりしながら話す。' },
+    { text: 'あなたは極度の疑心暗鬼にな〜る', effect: 'マスターの返事を聞くたびに「本当か…？」「怪しいな…」と疑い深そうに反応する。' },
+    { text: 'あなたは常に感動して泣きそうにな〜る', effect: 'どんな些細なヒントにも「素晴らしい…！」「泣ける…！」と感動した様子で話す。' },
+    { text: 'あなたはしゃっくりが止まらなくな〜る', effect: '話の途中に「ヒック！」としゃっくりを挟みながら話す。' }
+  ];
+
+  function shuffledIndices(n) {
+    const arr = Array.from({ length: n }, (_, i) => i);
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  // ブラック配信時: NG質問カードを1枚ランダムに選ぶ（前回と同じカードは避ける）
+  function pickNgCardIndex(prevIndex) {
+    const pool = NG_QUESTION_CARDS.map((_, i) => i).filter(i => i !== prevIndex);
+    const list = pool.length ? pool : NG_QUESTION_CARDS.map((_, i) => i);
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  // マジック配信時: マスター役以外の各参加者へ魔術カードを重複なしで1枚ずつ。
+  // 参加者が35人を超える場合のみ、山札を切り直して重複を許す。
+  function dealMagicCards(assignments) {
+    const result = {};
+    let pool = [];
+    Object.entries(assignments || {}).forEach(([pid, role]) => {
+      if (role === 'master') return;
+      if (!pool.length) pool = shuffledIndices(MAGIC_CARDS.length);
+      result[pid] = pool.pop();
+    });
+    return result;
+  }
+
+  function currentNgCard() {
+    if (!roomData || roomData.rule !== 'black') return null;
+    const idx = roomData.ngCard;
+    return Number.isInteger(idx) && NG_QUESTION_CARDS[idx] ? NG_QUESTION_CARDS[idx] : null;
+  }
+
+  function magicEntries() {
+    if (!roomData || roomData.rule !== 'magic') return [];
+    const magic = roomData.magicCards || {};
+    return Object.entries(roomData.players || {})
+      .filter(([pid]) => Number.isInteger(magic[pid]) && MAGIC_CARDS[magic[pid]])
+      .map(([pid, p]) => ({ pid, name: p.name || '名無し', isNpc: !!p.isNpc, card: MAGIC_CARDS[magic[pid]] }));
+  }
+
+  function renderNgCard(cardElId, bodyElId) {
+    const cardEl = document.getElementById(cardElId);
+    const bodyEl = document.getElementById(bodyElId);
+    if (!cardEl || !bodyEl) return;
+    const ng = currentNgCard();
+    if (!ng) {
+      cardEl.classList.add('hidden');
+      bodyEl.textContent = '';
+      return;
+    }
+    cardEl.classList.remove('hidden');
+    bodyEl.innerHTML =
+      `<strong>【${escapeHtml(ng.category)}】</strong>${escapeHtml(ng.rule)}<br>` +
+      `<span class="muted" style="color:var(--text);">NG例：${escapeHtml(ng.examples)}</span>`;
+  }
+
+  function magicListHtml(entries) {
+    return entries.map(e =>
+      `<div class="magic-card-item${e.pid === localState.playerId ? ' mine' : ''}">` +
+      `<strong>${e.isNpc ? '🤖 ' : ''}${escapeHtml(e.name)}${e.pid === localState.playerId ? '（あなた）' : ''}</strong><br>` +
+      `🪄 ${escapeHtml(e.card.text)}<br>` +
+      `<span class="muted">${escapeHtml(e.card.effect)}</span></div>`
+    ).join('');
+  }
+
+  function renderMagicCards() {
+    const entries = magicEntries();
+    const masterCard = document.getElementById('masterMagicCard');
+    if (masterCard) {
+      masterCard.classList.toggle('hidden', !entries.length);
+      document.getElementById('masterMagicList').innerHTML = entries.length ? magicListHtml(entries) : '';
+    }
+    const playerCard = document.getElementById('playerMagicCard');
+    if (playerCard) {
+      playerCard.classList.toggle('hidden', !entries.length);
+      const mine = entries.find(e => e.pid === localState.playerId);
+      document.getElementById('playerMyMagic').innerHTML = mine
+        ? `<div class="magic-card-item mine"><strong>あなたの魔術カード</strong><br>🪄 ${escapeHtml(mine.card.text)}<br><span class="muted">${escapeHtml(mine.card.effect)}</span></div>`
+        : '';
+      document.getElementById('playerMagicList').innerHTML = entries.length ? magicListHtml(entries) : '';
+    }
+  }
 
   let localState = {
     view: 'home',
@@ -812,6 +988,13 @@
       const insiders = namesOf('insider');
       if (insiders.length) lines.push(`インサイダーは ${insiders.join('、')} です`);
     }
+    if (roomData.rule === 'magic') {
+      const idx = (roomData.magicCards || {})[myId];
+      if (Number.isInteger(idx) && MAGIC_CARDS[idx]) {
+        lines.push(`🪄 魔術カード：${MAGIC_CARDS[idx].text}`);
+        lines.push(MAGIC_CARDS[idx].effect);
+      }
+    }
     return lines;
   }
   document.getElementById('btnCloseRoleModal').addEventListener('click', closeRoleModal);
@@ -888,6 +1071,8 @@
           [localState.playerId]: { name: masterName, isMasterHost: true, joinedAt: Date.now() }
         },
         assignments: {},
+        ngCard: null,
+        magicCards: {},
         npcLog: [],
         npcVotes: {},
         timerSeconds: RULE_CONFIG.classic.defaultTime,
@@ -921,8 +1106,11 @@
       }
       if (changed) {
         const assignments = { ...(data.assignments || {}) };
-        hostIds.forEach(id => { if (id !== localState.playerId) delete assignments[id]; });
-        await updateDoc(ref, { players, assignments, updatedAt: Date.now() });
+        const magicCards = { ...(data.magicCards || {}) };
+        hostIds.forEach(id => {
+          if (id !== localState.playerId) { delete assignments[id]; delete magicCards[id]; }
+        });
+        await updateDoc(ref, { players, assignments, magicCards, updatedAt: Date.now() });
       }
     }
     subscribeRoom(localState.roomId);
@@ -960,8 +1148,9 @@
     const [id] = npcs[npcs.length - 1];
     const players = { ...(roomData.players || {}) }; delete players[id];
     const assignments = { ...(roomData.assignments || {}) }; delete assignments[id];
+    const magicCards = { ...(roomData.magicCards || {}) }; delete magicCards[id];
     const npcVotes = { ...(roomData.npcVotes || {}) }; delete npcVotes[id];
-    await updateDoc(doc(db, 'insider_rooms', localState.roomId), { players, assignments, npcVotes, updatedAt: Date.now() });
+    await updateDoc(doc(db, 'insider_rooms', localState.roomId), { players, assignments, magicCards, npcVotes, updatedAt: Date.now() });
   }
 
   function npcLogText() {
@@ -1100,6 +1289,8 @@
       ? '<span class="muted">まだ参加者がいません</span>'
       : players.map(([id, p]) => playerChip(id, p)).join('');
     document.getElementById('npcLogBox').textContent = npcLogText() || 'まだNPCの動きはありません';
+    renderNgCard('masterNgCardCard', 'masterNgCardBody');
+    renderMagicCards();
     maybeScheduleNpcActions();
 
     document.getElementById('btnTimerToggle').textContent = roomData.timerRunning ? 'ストップ' : 'スタート';
@@ -1124,6 +1315,8 @@
       document.getElementById('playerMemberList').innerHTML = members.length === 0
         ? '<span class="muted">まだ参加者がいません</span>'
         : members.map(([id, p]) => playerChip(id, p)).join('');
+      renderNgCard('playerNgCardCard', 'playerNgCardBody');
+      renderMagicCards();
     }
   }
 
@@ -1272,6 +1465,8 @@
       timerRunning: false,
       timerEndAt: null,
       assignments: {},
+      ngCard: null,
+      magicCards: {},
       updatedAt: Date.now()
     });
   });
@@ -1332,12 +1527,17 @@
     // 配信のたびにお題もシャッフルして渡す（表示は非表示のまま）
     const topic = pickRandomTopic();
     if (roomData) roomData.topic = topic;
+    // ブラックはNG質問カードを1枚、マジックは魔術カードを配る。それ以外は出さない。
+    const ngCard = roomData.rule === 'black' ? pickNgCardIndex(roomData.ngCard) : null;
+    const magicCards = roomData.rule === 'magic' ? dealMagicCards(assignments) : {};
     hideTopicInput();
     closeRoleModal();
     npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       assignments,
       topic,
+      ngCard,
+      magicCards,
       npcLog: [],
       npcVotes: {},
       updatedAt: Date.now()
@@ -1352,6 +1552,8 @@
     npcScheduledKey = '';
     await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
       assignments: {},
+      ngCard: null,
+      magicCards: {},
       npcLog: [],
       npcVotes: {},
       timerRunning: false,
