@@ -394,6 +394,28 @@
         <option value="all">すべてからランダム（900語）</option>
       </select>
 
+      <div style="margin:4px 0 12px;">
+        <label class="option-item">
+          <input type="checkbox" id="originalPackToggle" />
+          <span>オリジナルパック！</span>
+        </label>
+        <div id="originalPackPanel" class="hidden" style="margin-top:8px;">
+          <p class="muted" id="originalPackStatus" style="margin:0 0 8px;"></p>
+          <div class="option-list">
+            <label class="option-item">
+              <input type="checkbox" id="originalPackAll" />
+              <span>すべて（通常お題＋全員の追加ワード）</span>
+            </label>
+            <div id="originalPackAuthors" class="option-list"></div>
+          </div>
+          <p class="muted" style="margin:8px 0 0;">登録者を選ぶと、その人の追加ワードだけから抽選します。</p>
+          <button class="icon-btn" id="btnReloadCustomWords" type="button" style="margin-top:8px;">🔄 ワード再取得</button>
+        </div>
+        <p style="margin:8px 0 0;">
+          <a href="https://kopota.github.io/word-hub/" target="_blank" rel="noopener" style="color:#60a5fa; font-size:14px; font-weight:700;">ワードを追加しに行く</a>
+        </p>
+      </div>
+
       <label class="muted">お題</label>
       <div class="row">
         <div id="topicDisplay" class="muted" style="flex:1; min-width:0; align-self:center;">お題：非表示</div>
@@ -626,7 +648,8 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
   import {
-    getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc
+    getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc,
+    collection, query, where, getDocs
   } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
   // ★ここを quiz-c6e40 の firebaseConfig に差し替えてください
@@ -720,6 +743,20 @@
 
   function defaultOptionsForRule(rule) {
     return { ng_card: rule === 'black', magic_card: rule === 'magic' };
+  }
+
+  // オリジナルパック！の設定。optionsと同じく部屋ドキュメントに保存して
+  // 全員に同期し、配布リセットやルール変更でも消さない（次ゲームでも維持）。
+  // チェック変更は保存だけ行い、役職の配布は起こさない。
+  function effectiveOriginalPack() {
+    const saved = (roomData && roomData.originalPack) || {};
+    return {
+      enabled: !!saved.enabled,
+      allAuthors: typeof saved.allAuthors === 'boolean' ? saved.allAuthors : true,
+      authors: Array.isArray(saved.authors)
+        ? saved.authors.filter(a => typeof a === 'string' && a)
+        : []
+    };
   }
 
   // マスターが自由設定した制限時間（秒）。未設定ならルールの既定値。
@@ -882,6 +919,11 @@
   let lastDealKey = null;
   let dealBaselineReady = false;
   let prevDealSnapshot = null; // { dealId, assignmentsJson }
+  // オリジナルパック！の追加ワード（custom_words）の取得状態
+  let customWords = []; // [{ word, author }]
+  let customWordsState = 'idle'; // idle | loading | loaded | error
+  let customWordsPromise = null;
+  let originalPackAuthorsSignature = '';
 
   function getTopicsByDifficulty(diff) {
     const src = window.INSIDER_TOPICS;
@@ -889,6 +931,146 @@
     if (diff === 'all') return [...(src.easy || []), ...(src.normal || []), ...(src.hard || [])].filter(Boolean);
     const list = src[diff];
     return Array.isArray(list) && list.length > 0 ? list : ['りんご', '新幹線', 'エレベーター'];
+  }
+
+  // custom_words の1ドキュメントからワードと登録者を取り出す。
+  // フィールド名の表記ゆれに備えて候補を順に見る。
+  function customWordEntry(data) {
+    if (!data || typeof data !== 'object') return null;
+    const wordRaw = data.word ?? data.wordText ?? data.text ?? data.topic ?? data.title ?? data.name ?? data.value ?? data.content;
+    const word = typeof wordRaw === 'string' ? wordRaw.trim() : '';
+    if (!word) return null;
+    let authorRaw = data.author ?? data.authorName ?? data.creator ?? data.creatorName
+      ?? data.createdByName ?? data.createdBy ?? data.registeredByName ?? data.registeredBy
+      ?? data.registrantName ?? data.registrant
+      ?? data.ownerName ?? data.owner ?? data.userName ?? data.nickname
+      ?? data.displayName ?? data.contributor ?? data.addedBy;
+    if (authorRaw && typeof authorRaw === 'object') {
+      authorRaw = authorRaw.name ?? authorRaw.displayName ?? authorRaw.nickname ?? authorRaw.id;
+    }
+    const author = typeof authorRaw === 'string' && authorRaw.trim() ? authorRaw.trim() : '登録者不明';
+    return { word, author };
+  }
+
+  // Firestore custom_words からインサイダー向けワードを取得する。
+  // 成功したら true、失敗したら false（呼び出し側は従来のお題で続ける）。
+  function loadCustomWords(force = false) {
+    if (customWordsPromise) return customWordsPromise;
+    if (customWordsState === 'loaded' && !force) return Promise.resolve(true);
+    if (!db) {
+      customWordsState = 'error';
+      return Promise.resolve(false);
+    }
+    customWordsState = 'loading';
+    renderOriginalPackEditor();
+    customWordsPromise = (async () => {
+      try {
+        const q = query(collection(db, 'custom_words'), where('games', 'array-contains', 'insider'));
+        const snap = await getDocs(q);
+        const seen = new Set();
+        const entries = [];
+        snap.forEach(docSnap => {
+          const entry = customWordEntry(docSnap.data());
+          if (!entry) return;
+          const key = entry.author + '\u0000' + entry.word;
+          if (seen.has(key)) return;
+          seen.add(key);
+          entries.push(entry);
+        });
+        customWords = entries;
+        customWordsState = 'loaded';
+        return true;
+      } catch (e) {
+        console.error(e);
+        customWordsState = 'error';
+        return false;
+      } finally {
+        customWordsPromise = null;
+        renderOriginalPackEditor();
+      }
+    })();
+    return customWordsPromise;
+  }
+
+  // 登録者ごとの件数（多い順）。選択中だが今は0件の登録者も残して
+  // チェックを外せるようにする。
+  function customWordAuthors() {
+    const counts = new Map();
+    customWords.forEach(({ author }) => counts.set(author, (counts.get(author) || 0) + 1));
+    effectiveOriginalPack().authors.forEach(author => {
+      if (!counts.has(author)) counts.set(author, 0);
+    });
+    return [...counts.entries()]
+      .map(([author, count]) => ({ author, count }))
+      .sort((a, b) => b.count - a.count || a.author.localeCompare(b.author, 'ja'));
+  }
+
+  // オリジナルパック設定を部屋ドキュメントへ保存するだけ。
+  // 役職の配布やポップアップは起こさない（反映は次回の抽選・配信時）。
+  async function saveOriginalPack(next) {
+    if (roomData) roomData.originalPack = next;
+    renderOriginalPackEditor();
+    if (!db || !localState.roomId) return;
+    await updateDoc(doc(db, 'insider_rooms', localState.roomId), {
+      originalPack: next,
+      updatedAt: Date.now()
+    });
+  }
+
+  function renderOriginalPackEditor() {
+    const toggle = document.getElementById('originalPackToggle');
+    if (!toggle) return;
+    const pack = effectiveOriginalPack();
+    if (document.activeElement !== toggle) toggle.checked = pack.enabled;
+    document.getElementById('originalPackPanel').classList.toggle('hidden', !pack.enabled);
+    if (!pack.enabled) return;
+
+    const allBox = document.getElementById('originalPackAll');
+    if (document.activeElement !== allBox) allBox.checked = pack.allAuthors;
+
+    const authors = customWordAuthors();
+    const statusEl = document.getElementById('originalPackStatus');
+    if (customWordsState === 'loading' || customWordsState === 'idle') {
+      statusEl.textContent = '追加ワードを読み込み中…';
+    } else if (customWordsState === 'error') {
+      statusEl.textContent = '追加ワードを取得できませんでした。通常お題で抽選します。';
+    } else {
+      statusEl.textContent = customWords.length
+        ? `追加ワード ${customWords.length}件（登録者 ${authors.filter(a => a.count > 0).length}人）`
+        : '追加ワードはまだ0件です。「ワードを追加しに行く」から登録できます。';
+    }
+
+    // 登録者リストは顔ぶれ・件数が変わったときだけ作り直し、
+    // チェック状態はその場で更新する（操作中のタップを邪魔しないため）。
+    const signature = JSON.stringify(authors);
+    const container = document.getElementById('originalPackAuthors');
+    if (signature !== originalPackAuthorsSignature) {
+      originalPackAuthorsSignature = signature;
+      container.innerHTML = '';
+      authors.forEach(({ author, count }) => {
+        const label = document.createElement('label');
+        label.className = 'option-item';
+        label.innerHTML = `
+          <input type="checkbox" data-author="${escapeHtml(author)}" />
+          <span>${escapeHtml(author)}（${count}件）</span>
+        `;
+        label.querySelector('input').addEventListener('change', async (e) => {
+          e.stopPropagation();
+          const current = effectiveOriginalPack();
+          const nextAuthors = e.target.checked
+            ? [...new Set([...current.authors, author])]
+            : current.authors.filter(a => a !== author);
+          await saveOriginalPack({ enabled: true, allAuthors: false, authors: nextAuthors });
+        });
+        container.appendChild(label);
+      });
+    }
+    container.querySelectorAll('input[data-author]').forEach(input => {
+      input.disabled = pack.allAuthors;
+      if (document.activeElement !== input) {
+        input.checked = !pack.allAuthors && pack.authors.includes(input.dataset.author);
+      }
+    });
   }
 
   function loadLocal() {
@@ -1127,6 +1309,7 @@
         rule: 'classic',
         roles: { ...RULE_CONFIG.classic.roles },
         options: defaultOptionsForRule('classic'),
+        originalPack: { enabled: false, allAuthors: true, authors: [] },
         customOption: '',
         topic: '',
         players: {
@@ -1352,6 +1535,8 @@
     renderTopicDisplay();
     renderRolesEditor();
     renderOptionsEditor();
+    renderOriginalPackEditor();
+    if (effectiveOriginalPack().enabled && customWordsState === 'idle') loadCustomWords();
     const dur = timerDurationSeconds();
     const minEl = document.getElementById('timerMinutesInput');
     const secEl = document.getElementById('timerSecondsInput');
@@ -1381,6 +1566,12 @@
       const activeLabels = OPTION_DEFS
         .filter(o => effOpts[o.id])
         .map(o => `・${o.label}`);
+      const pack = effectiveOriginalPack();
+      if (pack.enabled) {
+        activeLabels.push(pack.allAuthors
+          ? '・オリジナルパック！（すべて）'
+          : `・オリジナルパック！（登録者：${pack.authors.join('、') || '未選択'}）`);
+      }
       if (roomData.customOption) activeLabels.push(`・${roomData.customOption}`);
       document.getElementById('playerOptionsBox').textContent = activeLabels.length
         ? `有効なオプション：\n${activeLabels.join('\n')}`
@@ -1570,9 +1761,47 @@
     renderTopicDisplay();
   });
 
-  // 現在のお題と被らないよう再抽選する（候補が1つだけのときはそのまま）
-  function pickRandomTopic() {
-    const pool = getTopicsByDifficulty(localState.difficulty || 'normal');
+  // オリジナルパック！のON/OFF・登録者フィルター。
+  // どれも部屋ドキュメントへの保存だけで、役職の配布は起こさない。
+  document.getElementById('originalPackToggle').addEventListener('change', async (e) => {
+    e.stopPropagation();
+    const current = effectiveOriginalPack();
+    await saveOriginalPack({ ...current, enabled: e.target.checked });
+    if (e.target.checked) loadCustomWords(true);
+  });
+
+  document.getElementById('originalPackAll').addEventListener('change', async (e) => {
+    e.stopPropagation();
+    await saveOriginalPack({
+      enabled: true,
+      allAuthors: e.target.checked,
+      authors: e.target.checked ? [] : effectiveOriginalPack().authors
+    });
+  });
+
+  document.getElementById('btnReloadCustomWords').addEventListener('click', () => loadCustomWords(true));
+
+  // 現在のお題と被らないよう再抽選する（候補が1つだけのときはそのまま）。
+  // オリジナルパック！ONのときは追加ワードを混ぜる／登録者指定ならその人だけ。
+  // 対象が0件ならアラートを出して null を返し、抽選・配信を止める。
+  // 追加ワードの取得に失敗したら従来どおり通常お題だけで抽選する。
+  async function pickRandomTopic() {
+    const basePool = getTopicsByDifficulty(localState.difficulty || 'normal');
+    let pool = basePool;
+    const pack = effectiveOriginalPack();
+    if (pack.enabled) {
+      const loaded = await loadCustomWords(true);
+      if (loaded) {
+        pool = pack.allAuthors
+          ? [...basePool, ...customWords.map(e => e.word)]
+          : customWords.filter(e => pack.authors.includes(e.author)).map(e => e.word);
+        pool = [...new Set(pool.filter(Boolean))];
+        if (!pool.length) {
+          alert('オリジナルパック！の対象ワードが0件です。登録者を選ぶか、ワードを追加してください。');
+          return null;
+        }
+      }
+    }
     const candidates = pool.length > 1 ? pool.filter(t => t !== roomData?.topic) : pool;
     const list = candidates.length ? candidates : pool;
     return list[Math.floor(Math.random() * list.length)];
@@ -1580,7 +1809,8 @@
 
   document.getElementById('btnRandomTopic').addEventListener('click', async () => {
     hideTopicInput();
-    const topic = pickRandomTopic();
+    const topic = await pickRandomTopic();
+    if (topic === null) return;
     if (roomData) roomData.topic = topic;
     hideTopicInput();
     if (!db || !localState.roomId) return;
@@ -1595,6 +1825,10 @@
     if (!db || !roomData) return;
     const players = Object.keys(roomData.players || {});
     if (players.length === 0) return alert('参加プレイヤーがまだいません。');
+    // 配信のたびにお題もシャッフルして渡す（表示は非表示のまま）。
+    // オリジナルパック！の対象が0件ならここで止めて配信しない。
+    const topic = await pickRandomTopic();
+    if (topic === null) return;
     const pool = [];
     Object.entries(roomData.roles || {}).forEach(([role, count]) => {
       for (let i = 0; i < count; i++) pool.push(role);
@@ -1605,8 +1839,6 @@
     }
     const assignments = {};
     players.forEach((pid, idx) => { assignments[pid] = pool[idx] || 'citizen'; });
-    // 配信のたびにお題もシャッフルして渡す（表示は非表示のまま）
-    const topic = pickRandomTopic();
     if (roomData) roomData.topic = topic;
     // オプションONなら、どのルールでもNG質問カード／魔術カードを配る。
     const opts = effectiveOptions();
